@@ -1,0 +1,197 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Student {
+  id                 String            @id // e.g. "MA2026-001"
+  name               String
+  fatherName         String
+  fatherOccupation   String
+  motherName         String
+  dob                String            // "YYYY-MM-DD"
+  community          String
+  subCaste           String
+  education          String
+  courses            String[]          // e.g. ["Police-PC", "TNPSC"]
+  course             String            // Comma-separated list for display
+  feesTotal          Float             @default(0.0)
+  feesPaid           Float             @default(0.0)
+  prescribsName      String?
+  prescribsNumber    String?
+  address            String
+  mobile1            String
+  mobile2            String?
+  fatherNumber       String
+  motherNumber       String
+  email              String?
+  bloodGroup         String
+  aadhar             String
+  examRegisterNumber String?
+  hostel             String            // e.g. "ROOM H1" or "No"
+  hostelFee          Float             @default(0.0)
+  hostelPaid         Float             @default(0.0)
+  ncc                String            // e.g. "A", "B", "C", "No"
+  exArmy             String            // e.g. "Yes", "No"
+  sportsQuota        String            // e.g. "Yes", "No"
+  sportsQuotaDetails String?
+  dateJoined         String            // "YYYY-MM-DD"
+  height             String
+  weight             String
+  profileImage       String?
+  referredFrom       String[]          // e.g. ["Friend", "Youtube"]
+  gender             String
+  status             String            @default("Active") // "Active" or "Inactive"
+  
+  // Relations
+  materialSales      MaterialSale[]
+  examResults        ExamResult[]
+  attendanceRecords  Attendance[]
+  feesPayments       FeesPayment[]
+  hostelPayments     HostelPayment[]
+}
+
+model Staff {
+  id          String   @id // e.g. "MUK000001"
+  name        String
+  photo       String?
+  department  String
+  role        String
+  salary      Float    @default(0.0)
+  dateJoined  String   // "YYYY-MM-DD"
+  address     String
+  city        String
+  state       String
+  zip         String
+  experience  String
+  email       String
+  mobile      String
+}
+
+model Material {
+  id          String         @id // e.g. "MAT-001"
+  name        String
+  quantity    Int            @default(0)
+  version     String
+  price       Float          @default(0.0)
+  images      String[]       // Array of image URLs
+  salesCount  Int            @default(0)
+  
+  // Relations
+  sales       MaterialSale[]
+}
+
+model Exam {
+  id            String       @id // e.g. "EXAM-001"
+  course        String
+  examName      String
+  subject       String
+  testPart      String
+  testName      String
+  eachMark      Float        @default(1.0)
+  duration      Int          @default(0) // in minutes
+  negativeMark  Float        @default(0.0)
+  noOfQuestions Int          @default(0)
+  status        String       @default("Active") // "Active" or "Inactive"
+  allowStudents Boolean      @default(false)
+  
+  // Relations
+  questions     Question[]
+  results       ExamResult[]
+}
+
+model Question {
+  id       Int      @id @default(autoincrement())
+  examId   String
+  question String
+  options  String[] // Array of choices
+  answer   String   // The correct option
+  
+  exam     Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+}
+
+model MaterialSale {
+  id           String   @id // e.g. "INV-1001"
+  date         String   // "YYYY-MM-DD"
+  materialId   String
+  materialName String
+  quantity     Int
+  price        Float
+  total        Float
+  studentId    String
+  studentName  String
+  
+  material     Material @relation(fields: [materialId], references: [id])
+  student      Student  @relation(fields: [studentId], references: [id])
+}
+
+model ExamResult {
+  id            Int      @id @default(autoincrement())
+  studentId     String
+  studentName   String
+  examId        String
+  examName      String
+  marksObtained Float
+  totalMarks    Float
+  percentage    Float
+  date          String   // "YYYY-MM-DD"
+  
+  student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  exam          Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
+}
+
+model Attendance {
+  id        Int      @id @default(autoincrement())
+  date      String   // "YYYY-MM-DD"
+  session   String   // "Morning", "Afternoon", "Evening"
+  studentId String
+  status    Boolean  // true = Present, false = Absent
+  
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  
+  @@unique([date, session, studentId])
+}
+
+model FeesPayment {
+  id          String   @id // e.g. "INV-2001"
+  date        String   // "YYYY-MM-DD"
+  studentId   String
+  studentName String
+  course      String
+  type        String   // e.g. "Tuition"
+  amount      Float
+  totalFees   Float
+  advance     Float
+  balance     Float
+  
+  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+}
+
+model HostelPayment {
+  id          String   @id // e.g. "HINV-3001"
+  date        String   // "YYYY-MM-DD"
+  studentId   String
+  studentName String
+  amount      Float
+  totalFees   Float
+  status      String   // e.g. "Paid", "Partial"
+  
+  student     Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+}
+
+model User {
+  id        String   @id @default(uuid())
+  name      String
+  email     String   @unique
+  password  String
+  role      String   @default("Admin") // "Admin" or "Staff"
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
