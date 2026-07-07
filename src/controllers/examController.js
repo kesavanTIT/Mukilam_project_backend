@@ -20,14 +20,21 @@ export const getAllExams = async (req, res, next) => {
 export const createExam = async (req, res, next) => {
   try {
     const ex = req.body;
-    const count = await prisma.exam.count();
-    const padding = String(count + 1).padStart(3, '0');
+    const allExams = await prisma.exam.findMany({ select: { id: true } });
+    let maxNum = 0;
+    for (const exRec of allExams) {
+      if (exRec.id.startsWith('EXAM-')) {
+        const num = parseInt(exRec.id.split('-')[1], 10);
+        if (!isNaN(num) && num > maxNum) maxNum = num;
+      }
+    }
+    const padding = String(maxNum + 1).padStart(3, '0');
     const newId = ex.id || `EXAM-${padding}`;
 
     const newExam = await prisma.exam.create({
       data: {
         id: newId,
-        course: ex.course,
+        course: Array.isArray(ex.course) ? ex.course.join(', ') : (ex.course || ''),
         examName: ex.examName,
         subject: ex.subject,
         testPart: ex.testPart,
@@ -37,7 +44,20 @@ export const createExam = async (req, res, next) => {
         negativeMark: Number(ex.negativeMark || 0),
         noOfQuestions: Number(ex.noOfQuestions || 0),
         status: ex.status || 'Active',
-        allowStudents: ex.allowStudents || false
+        allowStudents: ex.allowStudents !== undefined ? Boolean(ex.allowStudents) : true,
+        examMode: ex.examMode || 'Standard',
+        pdfUrl: ex.pdfUrl || null,
+        questions: {
+          create: ex.examMode === 'PDF' 
+            ? Array.from({ length: Number(ex.noOfQuestions || 0) }).map((_, idx) => ({
+                question: `Question ${idx + 1}`,
+                questionUrl: null,
+                options: ['Option A', 'Option B', 'Option C', 'Option D'],
+                optionsUrls: [],
+                answer: (ex.pdfAnswers && ex.pdfAnswers[idx]) || 'Option A'
+              }))
+            : []
+        }
       },
       include: {
         questions: true,
@@ -46,6 +66,7 @@ export const createExam = async (req, res, next) => {
     });
     res.status(201).json(newExam);
   } catch (error) {
+    console.error('[createExam Error]', error);
     next(error);
   }
 };
@@ -61,10 +82,24 @@ export const updateExam = async (req, res, next) => {
       return res.status(404).json({ error: 'Exam not found' });
     }
 
+    if (ex.examMode === 'PDF' && ex.pdfAnswers) {
+      await prisma.question.deleteMany({ where: { examId: id } });
+      await prisma.question.createMany({
+        data: ex.pdfAnswers.map((ans, idx) => ({
+          examId: id,
+          question: `Question ${idx + 1}`,
+          questionUrl: null,
+          options: ['Option A', 'Option B', 'Option C', 'Option D'],
+          optionsUrls: [],
+          answer: ans
+        }))
+      });
+    }
+
     const updated = await prisma.exam.update({
       where: { id },
       data: {
-        course: ex.course !== undefined ? ex.course : existing.course,
+        course: ex.course !== undefined ? (Array.isArray(ex.course) ? ex.course.join(', ') : ex.course) : existing.course,
         examName: ex.examName !== undefined ? ex.examName : existing.examName,
         subject: ex.subject !== undefined ? ex.subject : existing.subject,
         testPart: ex.testPart !== undefined ? ex.testPart : existing.testPart,
@@ -74,7 +109,9 @@ export const updateExam = async (req, res, next) => {
         negativeMark: ex.negativeMark !== undefined ? Number(ex.negativeMark) : existing.negativeMark,
         noOfQuestions: ex.noOfQuestions !== undefined ? Number(ex.noOfQuestions) : existing.noOfQuestions,
         status: ex.status !== undefined ? ex.status : existing.status,
-        allowStudents: ex.allowStudents !== undefined ? Boolean(ex.allowStudents) : existing.allowStudents
+        allowStudents: ex.allowStudents !== undefined ? Boolean(ex.allowStudents) : existing.allowStudents,
+        examMode: ex.examMode !== undefined ? ex.examMode : existing.examMode,
+        pdfUrl: ex.pdfUrl !== undefined ? ex.pdfUrl : existing.pdfUrl
       },
       include: {
         questions: true,
@@ -165,7 +202,9 @@ export const addExamQuestion = async (req, res, next) => {
       data: {
         examId: id,
         question: q.question,
+        questionUrl: q.questionUrl || null,
         options: q.options || [],
+        optionsUrls: q.optionsUrls || [],
         answer: q.answer
       }
     });
@@ -194,11 +233,43 @@ export const addExamResult = async (req, res, next) => {
         marksObtained: Number(resData.marksObtained),
         totalMarks: Number(resData.totalMarks),
         percentage: Number(resData.percentage),
-        date: resData.date || new Date().toISOString().split('T')[0]
+        date: resData.date || new Date().toISOString().split('T')[0],
+        studentAnswers: resData.studentAnswers || null
       }
     });
 
     res.status(201).json(result);
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Update a specific question
+export const updateExamQuestion = async (req, res, next) => {
+  try {
+    const { id, qId } = req.params;
+    const q = req.body;
+
+    const existingQuestion = await prisma.question.findUnique({
+      where: { id: parseInt(qId) }
+    });
+
+    if (!existingQuestion) {
+      return res.status(404).json({ error: 'Question not found' });
+    }
+
+    const updatedQuestion = await prisma.question.update({
+      where: { id: parseInt(qId) },
+      data: {
+        question: q.question !== undefined ? q.question : existingQuestion.question,
+        questionUrl: q.questionUrl !== undefined ? q.questionUrl : existingQuestion.questionUrl,
+        options: q.options !== undefined ? q.options : existingQuestion.options,
+        optionsUrls: q.optionsUrls !== undefined ? q.optionsUrls : existingQuestion.optionsUrls,
+        answer: q.answer !== undefined ? q.answer : existingQuestion.answer
+      }
+    });
+
+    res.json(updatedQuestion);
   } catch (error) {
     next(error);
   }

@@ -2,8 +2,12 @@ import prisma from '../config/db.js';
 
 export const getAllStudents = async (req, res, next) => {
   try {
+    const currentMonth = new Date().toISOString().substring(0, 7);
     const students = await prisma.student.findMany({
-      orderBy: { id: 'asc' }
+      orderBy: { id: 'asc' },
+      include: {
+        hostelPayments: true
+      }
     });
     res.json(students);
   } catch (error) {
@@ -14,18 +18,22 @@ export const getAllStudents = async (req, res, next) => {
 export const createStudent = async (req, res, next) => {
   try {
     const stu = req.body;
-    const lastStudent = await prisma.student.findFirst({
+    const paymentDate = stu.paymentDate || new Date().toISOString().split('T')[0];
+    const lastNewStudent = await prisma.student.findFirst({
+      where: { id: { startsWith: '226' } },
       orderBy: { id: 'desc' }
     });
-    let nextNum = 1;
-    if (lastStudent) {
-      const match = lastStudent.id.match(/\d+/);
+    let nextNum = 2261701;
+    if (lastNewStudent) {
+      const match = lastNewStudent.id.match(/\d+/);
       if (match) {
-        nextNum = parseInt(match[0], 10) + 1;
+        const parsed = parseInt(match[0], 10);
+        if (parsed >= 2261701) {
+          nextNum = parsed + 1;
+        }
       }
     }
-    const padding = String(nextNum).padStart(3, '0');
-    const newId = stu.id || `MA2026-${padding}`;
+    const newId = stu.id || String(nextNum);
     const isHostelBoarder = stu.hostel && stu.hostel !== 'No';
 
     const feesPaid = Number(stu.feesPaid || 0);
@@ -73,18 +81,23 @@ export const createStudent = async (req, res, next) => {
         profileImage: stu.profileImage || null,
         referredFrom: stu.referredFrom || [],
         gender: stu.gender,
+        studentClass: stu.studentClass || null,
         status: stu.status || 'Active'
       }
     });
 
     // Track payment invoice if fee is paid at registration
     if (feesPaid > 0) {
-      const feesCount = await prisma.feesPayment.count();
-      const invId = `INV-${2001 + feesCount}`;
+      let feesCount = await prisma.feesPayment.count();
+      let invId = `INV-${2001 + feesCount}`;
+      while (await prisma.feesPayment.findUnique({ where: { id: invId } })) {
+        feesCount++;
+        invId = `INV-${2001 + feesCount}`;
+      }
       await prisma.feesPayment.create({
         data: {
           id: invId,
-          date: new Date().toISOString().split('T')[0],
+          date: paymentDate,
           studentId: newId,
           studentName: newStu.name,
           course: newStu.course,
@@ -99,12 +112,17 @@ export const createStudent = async (req, res, next) => {
 
     // Track hostel payment if boarder and hostel fee paid
     if (isHostelBoarder && hostelPaid > 0) {
-      const hostelCount = await prisma.hostelPayment.count();
-      const hInvId = `HINV-${3001 + hostelCount}`;
+      let hostelCount = await prisma.hostelPayment.count();
+      let hInvId = `HINV-${3001 + hostelCount}`;
+      while (await prisma.hostelPayment.findUnique({ where: { id: hInvId } })) {
+        hostelCount++;
+        hInvId = `HINV-${3001 + hostelCount}`;
+      }
       await prisma.hostelPayment.create({
         data: {
           id: hInvId,
-          date: new Date().toISOString().split('T')[0],
+          date: paymentDate,
+          month: stu.month || new Date().toISOString().substring(0, 7),
           studentId: newId,
           studentName: newStu.name,
           amount: hostelPaid,
@@ -175,6 +193,7 @@ export const updateStudent = async (req, res, next) => {
         profileImage: stu.profileImage !== undefined ? stu.profileImage : existing.profileImage,
         referredFrom: stu.referredFrom !== undefined ? stu.referredFrom : existing.referredFrom,
         gender: stu.gender !== undefined ? stu.gender : existing.gender,
+        studentClass: stu.studentClass !== undefined ? stu.studentClass : existing.studentClass,
         status: stu.status !== undefined ? stu.status : existing.status
       }
     });
@@ -208,9 +227,12 @@ export const toggleStudentStatus = async (req, res, next) => {
 export const payTuition = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { amount, customTotal, customPaid } = req.body;
-
-    if (amount === undefined || Number(amount) <= 0) {
+    const { amount, customTotal, customPaid, paymentDate } = req.body;
+    const paymentAmount = Number(amount || 0);
+    if (paymentAmount < 0) {
+      return res.status(400).json({ error: 'Invalid payment amount' });
+    }
+    if (paymentAmount === 0 && customTotal === undefined && customPaid === undefined) {
       return res.status(400).json({ error: 'Invalid payment amount' });
     }
 
@@ -219,7 +241,6 @@ export const payTuition = async (req, res, next) => {
       return res.status(404).json({ error: 'Student not found' });
     }
 
-    const paymentAmount = Number(amount);
     const baseTotal = customTotal !== undefined && customTotal !== null ? Number(customTotal) : student.feesTotal;
     const basePaid = customPaid !== undefined && customPaid !== null ? Number(customPaid) : student.feesPaid;
     const newPaid = Math.min(baseTotal, basePaid + paymentAmount);
@@ -233,23 +254,30 @@ export const payTuition = async (req, res, next) => {
       }
     });
 
-    // Generate Invoice
-    const feesCount = await prisma.feesPayment.count();
-    const invId = `INV-${2001 + feesCount}`;
-    const invoice = await prisma.feesPayment.create({
-      data: {
-        id: invId,
-        date: new Date().toISOString().split('T')[0],
-        studentId: id,
-        studentName: student.name,
-        course: student.course,
-        type: 'Tuition',
-        amount: paymentAmount,
-        totalFees: baseTotal,
-        advance: newPaid,
-        balance: baseTotal - newPaid
+    // Generate Invoice ONLY if paymentAmount > 0
+    let invoice = null;
+    if (paymentAmount > 0) {
+      let feesCount = await prisma.feesPayment.count();
+      let invId = `INV-${2001 + feesCount}`;
+      while (await prisma.feesPayment.findUnique({ where: { id: invId } })) {
+        feesCount++;
+        invId = `INV-${2001 + feesCount}`;
       }
-    });
+      invoice = await prisma.feesPayment.create({
+        data: {
+          id: invId,
+          date: paymentDate || new Date().toISOString().split('T')[0],
+          studentId: id,
+          studentName: student.name,
+          course: student.course,
+          type: 'Tuition',
+          amount: paymentAmount,
+          totalFees: baseTotal,
+          advance: newPaid,
+          balance: baseTotal - newPaid
+        }
+      });
+    }
 
     res.json({ student: updatedStudent, invoice });
   } catch (error) {
@@ -260,9 +288,12 @@ export const payTuition = async (req, res, next) => {
 export const payHostel = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { amount, customTotal, customPaid } = req.body;
-
-    if (amount === undefined || Number(amount) <= 0) {
+    const { amount, customTotal, customPaid, month, paymentDate } = req.body;
+    const paymentAmount = Number(amount || 0);
+    if (paymentAmount < 0) {
+      return res.status(400).json({ error: 'Invalid payment amount' });
+    }
+    if (paymentAmount === 0 && customTotal === undefined && customPaid === undefined) {
       return res.status(400).json({ error: 'Invalid payment amount' });
     }
 
@@ -271,7 +302,6 @@ export const payHostel = async (req, res, next) => {
       return res.status(404).json({ error: 'Student not found' });
     }
 
-    const paymentAmount = Number(amount);
     const baseTotal = customTotal !== undefined && customTotal !== null ? Number(customTotal) : (student.hostelFee || 6000);
     const basePaid = customPaid !== undefined && customPaid !== null ? Number(customPaid) : student.hostelPaid;
     const newPaid = Math.min(baseTotal, basePaid + paymentAmount);
@@ -286,22 +316,78 @@ export const payHostel = async (req, res, next) => {
       }
     });
 
-    // Generate Hostel Invoice
-    const hostelCount = await prisma.hostelPayment.count();
-    const hInvId = `HINV-${3001 + hostelCount}`;
-    const invoice = await prisma.hostelPayment.create({
-      data: {
-        id: hInvId,
-        date: new Date().toISOString().split('T')[0],
-        studentId: id,
-        studentName: student.name,
-        amount: paymentAmount,
-        totalFees: baseTotal,
-        status
+    // Generate Hostel Invoice ONLY if paymentAmount > 0
+    let invoice = null;
+    if (paymentAmount > 0) {
+      let hostelCount = await prisma.hostelPayment.count();
+      let hInvId = `HINV-${3001 + hostelCount}`;
+      while (await prisma.hostelPayment.findUnique({ where: { id: hInvId } })) {
+        hostelCount++;
+        hInvId = `HINV-${3001 + hostelCount}`;
       }
-    });
+      invoice = await prisma.hostelPayment.create({
+        data: {
+          id: hInvId,
+          date: paymentDate || new Date().toISOString().split('T')[0],
+          month: month || new Date().toISOString().substring(0, 7),
+          studentId: id,
+          studentName: student.name,
+          amount: paymentAmount,
+          totalFees: baseTotal,
+          status
+        }
+      });
+    }
 
     res.json({ student: updatedStudent, invoice });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteStudent = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    
+    const existing = await prisma.student.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Student not found' });
+    }
+
+    // Delete associated MaterialSale records manually since it doesn't cascade delete in schema
+    await prisma.materialSale.deleteMany({
+      where: { studentId: id }
+    });
+
+    // Other relations (Attendance, FeesPayment, HostelPayment, ExamResult) will cascade delete
+    await prisma.student.delete({
+      where: { id }
+    });
+
+    res.json({ success: true, message: 'Student deleted successfully' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getPaymentHistory = async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { type } = req.query; // 'tuition' or 'hostel'
+    
+    if (type === 'hostel') {
+      const history = await prisma.hostelPayment.findMany({
+        where: { studentId: id },
+        orderBy: { date: 'asc' }
+      });
+      res.json(history);
+    } else {
+      const history = await prisma.feesPayment.findMany({
+        where: { studentId: id },
+        orderBy: { date: 'asc' }
+      });
+      res.json(history);
+    }
   } catch (error) {
     next(error);
   }

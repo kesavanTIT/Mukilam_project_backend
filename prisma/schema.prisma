@@ -48,6 +48,7 @@ model Student {
   profileImage       String?
   referredFrom       String[]          // e.g. ["Friend", "Youtube"]
   gender             String
+  studentClass       String?           // e.g. "Boys A", "Boys B", "Boys C"
   status             String            @default("Active") // "Active" or "Inactive"
   
   // Relations
@@ -101,6 +102,8 @@ model Exam {
   noOfQuestions Int          @default(0)
   status        String       @default("Active") // "Active" or "Inactive"
   allowStudents Boolean      @default(false)
+  examMode      String       @default("Standard") // "Standard" or "PDF"
+  pdfUrl        String?
   
   // Relations
   questions     Question[]
@@ -108,11 +111,13 @@ model Exam {
 }
 
 model Question {
-  id       Int      @id @default(autoincrement())
-  examId   String
-  question String
-  options  String[] // Array of choices
-  answer   String   // The correct option
+  id          Int      @id @default(autoincrement())
+  examId      String
+  question    String
+  questionUrl String?
+  options     String[] // Array of choices
+  optionsUrls String[] // Array of choices image URLs
+  answer      String   // The correct option
   
   exam     Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
 }
@@ -142,6 +147,7 @@ model ExamResult {
   totalMarks    Float
   percentage    Float
   date          String   // "YYYY-MM-DD"
+  studentAnswers Json?
   
   student       Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
   exam          Exam     @relation(fields: [examId], references: [id], onDelete: Cascade)
@@ -153,6 +159,7 @@ model Attendance {
   session   String   // "Morning", "Afternoon", "Evening"
   studentId String
   status    Boolean  // true = Present, false = Absent
+  isEligible Boolean @default(true) // true = Eligible, false = Not Eligible
   
   student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
   
@@ -177,6 +184,7 @@ model FeesPayment {
 model HostelPayment {
   id          String   @id // e.g. "HINV-3001"
   date        String   // "YYYY-MM-DD"
+  month       String   @default("") // "YYYY-MM"
   studentId   String
   studentName String
   amount      Float
@@ -194,4 +202,10 @@ model User {
   role      String   @default("Admin") // "Admin" or "Staff"
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model Holiday {
+  id    Int    @id @default(autoincrement())
+  date  String @unique // "YYYY-MM-DD"
+  name  String         // e.g. "Diwali", "Pongal"
 }

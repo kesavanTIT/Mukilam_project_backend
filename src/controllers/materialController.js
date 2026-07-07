@@ -14,9 +14,23 @@ export const getAllMaterials = async (req, res, next) => {
 export const createMaterial = async (req, res, next) => {
   try {
     const mat = req.body;
-    const count = await prisma.material.count();
-    const padding = String(count + 1).padStart(3, '0');
-    const newId = mat.id || `MAT-${padding}`;
+    let count = await prisma.material.count();
+    let padding = String(count + 1).padStart(3, '0');
+    let newId = mat.id || `MAT-${padding}`;
+    if (!mat.id) {
+      while (await prisma.material.findUnique({ where: { id: newId } })) {
+        count++;
+        padding = String(count + 1).padStart(3, '0');
+        newId = `MAT-${padding}`;
+      }
+    }
+
+    let images = [];
+    if (req.files && req.files.length > 0) {
+      images = req.files.map(file => `http://localhost:5000/uploads/${file.filename}`);
+    } else if (mat.images) {
+      images = Array.isArray(mat.images) ? mat.images : [mat.images];
+    }
 
     const newMat = await prisma.material.create({
       data: {
@@ -25,7 +39,7 @@ export const createMaterial = async (req, res, next) => {
         quantity: Number(mat.quantity || 0),
         version: mat.version,
         price: Number(mat.price || 0.0),
-        images: mat.images || [],
+        images: images,
         salesCount: Number(mat.salesCount || 0)
       }
     });
@@ -39,6 +53,13 @@ export const updateMaterial = async (req, res, next) => {
   try {
     const { id } = req.params;
     const mat = req.body;
+    
+    let images = undefined;
+    if (req.files && req.files.length > 0) {
+      images = req.files.map(file => `http://localhost:5000/uploads/${file.filename}`);
+    } else if (mat.images) {
+      images = Array.isArray(mat.images) ? mat.images : [mat.images];
+    }
 
     const updated = await prisma.material.update({
       where: { id },
@@ -47,7 +68,7 @@ export const updateMaterial = async (req, res, next) => {
         quantity: mat.quantity !== undefined ? Number(mat.quantity) : undefined,
         version: mat.version,
         price: mat.price !== undefined ? Number(mat.price) : undefined,
-        images: mat.images,
+        ...(images !== undefined && { images }),
         salesCount: mat.salesCount !== undefined ? Number(mat.salesCount) : undefined
       }
     });
@@ -81,11 +102,51 @@ export const getAllSales = async (req, res, next) => {
 export const recordMaterialSale = async (req, res, next) => {
   try {
     const sale = req.body;
-    const count = await prisma.materialSale.count();
-    const invId = sale.id || `INV-${1000 + count + 1}`;
+    let count = await prisma.materialSale.count();
+    let invId = sale.id || `INV-${1000 + count + 1}`;
+    if (!sale.id) {
+      while (await prisma.materialSale.findUnique({ where: { id: invId } })) {
+        count++;
+        invId = `INV-${1000 + count + 1}`;
+      }
+    }
 
     const student = await prisma.student.findUnique({ where: { id: sale.studentId } });
     const studentName = student ? student.name : (sale.studentName || 'Unknown Student');
+
+    if (sale.items && Array.isArray(sale.items)) {
+       const combinedNames = sale.items.map(item => item.materialName).join('\n');
+       const totalQty = sale.items.reduce((sum, item) => sum + Number(item.quantity || 1), 0);
+       const firstMatId = sale.items[0].materialId;
+
+       const updates = sale.items.map(item => 
+         prisma.material.update({
+           where: { id: item.materialId },
+           data: {
+             quantity: { decrement: Number(item.quantity || 1) },
+             salesCount: { increment: Number(item.quantity || 1) }
+           }
+         })
+       );
+
+       const [newSale] = await prisma.$transaction([
+         prisma.materialSale.create({
+           data: {
+             id: invId,
+             date: sale.date || new Date().toISOString().split('T')[0],
+             materialId: firstMatId,
+             materialName: combinedNames,
+             quantity: totalQty,
+             price: Number(sale.items[0].price),
+             total: Number(sale.total || sale.items.reduce((sum, it) => sum + Number(it.price || 0), 0)),
+             studentId: sale.studentId,
+             studentName: studentName
+           }
+         }),
+         ...updates
+       ]);
+       return res.status(201).json(newSale);
+    }
 
     const material = await prisma.material.findUnique({ where: { id: sale.materialId } });
     if (!material) {

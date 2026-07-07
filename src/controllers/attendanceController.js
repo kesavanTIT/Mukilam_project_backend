@@ -16,7 +16,10 @@ export const getAttendanceRoster = async (req, res, next) => {
         roster[date][session] = {};
       }
       
-      roster[date][session][studentId] = status;
+      roster[date][session][studentId] = {
+        status,
+        isEligible: record.isEligible !== false
+      };
     }
     
     res.json(roster);
@@ -35,7 +38,12 @@ export const saveAttendanceRoster = async (req, res, next) => {
 
     const results = [];
     
-    for (const [studentId, status] of Object.entries(records)) {
+    for (const [studentId, data] of Object.entries(records)) {
+      // Determine if data is a boolean (legacy) or an object
+      const isLegacy = typeof data === 'boolean';
+      const status = isLegacy ? data : data.status;
+      const isEligible = isLegacy ? true : (data.isEligible !== false);
+
       // Confirm student exists to prevent foreign key errors
       const studentExists = await prisma.student.findUnique({
         where: { id: studentId }
@@ -54,13 +62,15 @@ export const saveAttendanceRoster = async (req, res, next) => {
           }
         },
         update: {
-          status: Boolean(status)
+          status: Boolean(status),
+          isEligible: Boolean(isEligible)
         },
         create: {
           date,
           session,
           studentId,
-          status: Boolean(status)
+          status: Boolean(status),
+          isEligible: Boolean(isEligible)
         }
       });
       results.push(upserted);

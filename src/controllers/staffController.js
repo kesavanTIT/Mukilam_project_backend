@@ -14,18 +14,22 @@ export const getAllStaff = async (req, res, next) => {
 export const createStaff = async (req, res, next) => {
   try {
     const member = req.body;
-    const lastStaff = await prisma.staff.findFirst({
-      orderBy: { id: 'desc' }
-    });
-    let nextNum = 1;
-    if (lastStaff) {
-      const match = lastStaff.id.match(/\d+/);
-      if (match) {
-        nextNum = parseInt(match[0], 10) + 1;
+    let newId = member.id;
+    
+    if (!newId) {
+      const lastStaff = await prisma.staff.findFirst({
+        orderBy: { id: 'desc' }
+      });
+      let nextNum = 1;
+      if (lastStaff) {
+        const match = lastStaff.id.match(/\d+/);
+        if (match) {
+          nextNum = parseInt(match[0], 10) + 1;
+        }
       }
+      const padding = String(nextNum).padStart(6, '0');
+      newId = `MUK${padding}`;
     }
-    const padding = String(nextNum).padStart(6, '0');
-    const newId = `MUK${padding}`;
 
     const newMember = await prisma.staff.create({
       data: {

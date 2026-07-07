@@ -7,6 +7,17 @@ dotenv.config();
 
 const PORT = process.env.PORT || 5000;
 
+// ─── Global crash guards ────────────────────────────────────────────────────
+// Prevent the server from dying on unhandled async errors or promise rejections
+process.on('uncaughtException', (err) => {
+  console.error('[uncaughtException] Server kept alive:', err.message);
+});
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[unhandledRejection] Server kept alive:', reason);
+});
+// ────────────────────────────────────────────────────────────────────────────
+
 async function startServer() {
   try {
     // Test database connection
