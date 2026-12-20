@@ -104,6 +104,7 @@ model Exam {
   allowStudents Boolean      @default(false)
   examMode      String       @default("Standard") // "Standard" or "PDF"
   pdfUrl        String?
+  scheduledAt   DateTime?    // Optional scheduled exam date & start time
   
   // Relations
   questions     Question[]

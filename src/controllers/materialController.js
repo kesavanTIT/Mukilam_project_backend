@@ -26,8 +26,9 @@ export const createMaterial = async (req, res, next) => {
     }
 
     let images = [];
+    const backendUrl = process.env.BACKEND_URL || 'http://localhost:5000';
     if (req.files && req.files.length > 0) {
-      images = req.files.map(file => `http://localhost:5000/uploads/${file.filename}`);
+      images = req.files.map(file => `${backendUrl}/uploads/${file.filename}`);
     } else if (mat.images) {
       images = Array.isArray(mat.images) ? mat.images : [mat.images];
     }
@@ -55,8 +56,9 @@ export const updateMaterial = async (req, res, next) => {
     const mat = req.body;
     
     let images = undefined;
+    const backendUrl = process.env.BACKEND_URL || 'http://localhost:5000';
     if (req.files && req.files.length > 0) {
-      images = req.files.map(file => `http://localhost:5000/uploads/${file.filename}`);
+      images = req.files.map(file => `${backendUrl}/uploads/${file.filename}`);
     } else if (mat.images) {
       images = Array.isArray(mat.images) ? mat.images : [mat.images];
     }

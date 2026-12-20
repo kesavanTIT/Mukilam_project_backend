@@ -1,8 +1,29 @@
 import prisma from '../config/db.js';
 
+const OPEN_BEFORE_MINUTES = 10;
+
+const parseScheduledAt = (value) => {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    throw new Error('Invalid scheduledAt date/time');
+  }
+  return parsed;
+};
+
+const isExamLockedForStudent = (exam, now = new Date()) => {
+  if (!exam?.scheduledAt) return false;
+  const openAtMs = new Date(exam.scheduledAt).getTime() - OPEN_BEFORE_MINUTES * 60 * 1000;
+  return now.getTime() < openAtMs;
+};
+
 // Get all exams with nested questions and results
 export const getAllExams = async (req, res, next) => {
   try {
+    const now = new Date();
+    res.setHeader('X-Server-Time', now.toISOString());
+
     const exams = await prisma.exam.findMany({
       include: {
         questions: true,
@@ -10,6 +31,14 @@ export const getAllExams = async (req, res, next) => {
       },
       orderBy: { id: 'asc' }
     });
+
+    if (req.user?.role === 'Student') {
+      const sanitizedExams = exams.map((exam) =>
+        isExamLockedForStudent(exam, now) ? { ...exam, questions: [] } : exam
+      );
+      return res.json(sanitizedExams);
+    }
+
     res.json(exams);
   } catch (error) {
     next(error);
@@ -20,6 +49,14 @@ export const getAllExams = async (req, res, next) => {
 export const createExam = async (req, res, next) => {
   try {
     const ex = req.body;
+    let scheduledAt = null;
+    try {
+      const parsed = parseScheduledAt(ex.scheduledAt);
+      scheduledAt = parsed === undefined ? null : parsed;
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+
     const allExams = await prisma.exam.findMany({ select: { id: true } });
     let maxNum = 0;
     for (const exRec of allExams) {
@@ -47,6 +84,7 @@ export const createExam = async (req, res, next) => {
         allowStudents: ex.allowStudents !== undefined ? Boolean(ex.allowStudents) : true,
         examMode: ex.examMode || 'Standard',
         pdfUrl: ex.pdfUrl || null,
+        scheduledAt,
         questions: {
           create: ex.examMode === 'PDF' 
             ? Array.from({ length: Number(ex.noOfQuestions || 0) }).map((_, idx) => ({
@@ -82,6 +120,16 @@ export const updateExam = async (req, res, next) => {
       return res.status(404).json({ error: 'Exam not found' });
     }
 
+    let scheduledAt = existing.scheduledAt;
+    try {
+      const parsed = parseScheduledAt(ex.scheduledAt);
+      if (parsed !== undefined) {
+        scheduledAt = parsed;
+      }
+    } catch (err) {
+      return res.status(400).json({ error: err.message });
+    }
+
     if (ex.examMode === 'PDF' && ex.pdfAnswers) {
       await prisma.question.deleteMany({ where: { examId: id } });
       await prisma.question.createMany({
@@ -111,7 +159,8 @@ export const updateExam = async (req, res, next) => {
         status: ex.status !== undefined ? ex.status : existing.status,
         allowStudents: ex.allowStudents !== undefined ? Boolean(ex.allowStudents) : existing.allowStudents,
         examMode: ex.examMode !== undefined ? ex.examMode : existing.examMode,
-        pdfUrl: ex.pdfUrl !== undefined ? ex.pdfUrl : existing.pdfUrl
+        pdfUrl: ex.pdfUrl !== undefined ? ex.pdfUrl : existing.pdfUrl,
+        scheduledAt
       },
       include: {
         questions: true,
@@ -220,6 +269,20 @@ export const addExamResult = async (req, res, next) => {
   try {
     const { id } = req.params;
     const resData = req.body;
+
+    const exam = await prisma.exam.findUnique({
+      where: { id },
+      select: { id: true, scheduledAt: true }
+    });
+    if (!exam) {
+      return res.status(404).json({ error: 'Exam not found' });
+    }
+
+    if (req.user?.role === 'Student' && isExamLockedForStudent(exam)) {
+      return res.status(403).json({
+        error: 'Exam has not opened yet. It opens 10 minutes before the scheduled start time.'
+      });
+    }
 
     const student = await prisma.student.findUnique({ where: { id: resData.studentId } });
     const studentName = student ? student.name : (resData.studentName || 'Candidate');
