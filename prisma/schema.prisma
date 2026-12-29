@@ -57,6 +57,7 @@ model Student {
   attendanceRecords  Attendance[]
   feesPayments       FeesPayment[]
   hostelPayments     HostelPayment[]
+  leaveRequests      LeaveRequest[]
 }
 
 model Staff {
@@ -209,4 +210,32 @@ model Holiday {
   id    Int    @id @default(autoincrement())
   date  String @unique // "YYYY-MM-DD"
   name  String         // e.g. "Diwali", "Pongal"
+}
+
+model LeavePolicy {
+  id        Int      @id @default(autoincrement())
+  title     String   @default("Academy Leave Policy")
+  content   String
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+}
+
+model LeaveRequest {
+  id           Int       @id @default(autoincrement())
+  studentId    String
+  studentName  String
+  studentClass String?
+  fromDate     String    // "YYYY-MM-DD"
+  toDate       String    // "YYYY-MM-DD"
+  totalDays    Int       @default(1)
+  leaveType    String    @default("Personal")
+  reason       String
+  status       String    @default("Pending") // "Pending", "Approved", "Rejected"
+  adminRemark  String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  student      Student   @relation(fields: [studentId], references: [id], onDelete: Cascade)
 }

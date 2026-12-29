@@ -8,6 +8,7 @@ import examRoutes from './routes/examRoutes.js';
 import authRoutes from './routes/authRoutes.js';
 import materialRoutes from './routes/materialRoutes.js';
 import holidayRoutes from './routes/holidayRoutes.js';
+import leaveRoutes from './routes/leaveRoutes.js';
 import { authenticate } from './middlewares/authMiddleware.js';
 
 const app = express();
@@ -35,6 +36,7 @@ app.use('/api/payments', authenticate, paymentRoutes);
 app.use('/api/exams', authenticate, examRoutes);
 app.use('/api/materials', authenticate, materialRoutes);
 app.use('/api/holidays', authenticate, holidayRoutes);
+app.use('/api/leaves', authenticate, leaveRoutes);
 
 // Health Check Route
 app.get('/api/health', (req, res) => {
