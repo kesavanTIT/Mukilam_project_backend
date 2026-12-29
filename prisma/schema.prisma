@@ -103,9 +103,10 @@ model Exam {
   noOfQuestions Int          @default(0)
   status        String       @default("Active") // "Active" or "Inactive"
   allowStudents Boolean      @default(false)
-  examMode      String       @default("Standard") // "Standard" or "PDF"
-  pdfUrl        String?
-  scheduledAt   DateTime?    // Optional scheduled exam date & start time
+  examMode           String       @default("Standard") // "Standard" or "PDF"
+  pdfUrl             String?
+  scheduledAt        DateTime?    // Optional scheduled exam date & start time
+  excludedStudentIds String[]     @default([]) // Student IDs excluded from seeing/writing this exam
   
   // Relations
   questions     Question[]

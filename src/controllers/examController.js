@@ -18,6 +18,12 @@ const isExamLockedForStudent = (exam, now = new Date()) => {
   return now.getTime() < openAtMs;
 };
 
+const normalizeExcludedStudentIds = (value) => {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map((id) => String(id).trim()).filter(Boolean))];
+};
+
 // Get all exams with nested questions and results
 export const getAllExams = async (req, res, next) => {
   try {
@@ -33,9 +39,17 @@ export const getAllExams = async (req, res, next) => {
     });
 
     if (req.user?.role === 'Student') {
-      const sanitizedExams = exams.map((exam) =>
-        isExamLockedForStudent(exam, now) ? { ...exam, questions: [] } : exam
-      );
+      const studentId = req.user.id;
+      const sanitizedExams = exams
+        .filter((exam) => {
+          const isExcluded = (exam.excludedStudentIds || []).includes(studentId);
+          if (!isExcluded) return true;
+          // Preserve exams the student already completed so past scorecards stay intact
+          return (exam.results || []).some((r) => r.studentId === studentId);
+        })
+        .map((exam) =>
+          isExamLockedForStudent(exam, now) ? { ...exam, questions: [] } : exam
+        );
       return res.json(sanitizedExams);
     }
 
@@ -67,6 +81,7 @@ export const createExam = async (req, res, next) => {
     }
     const padding = String(maxNum + 1).padStart(3, '0');
     const newId = ex.id || `EXAM-${padding}`;
+    const excludedStudentIds = normalizeExcludedStudentIds(ex.excludedStudentIds) ?? [];
 
     const newExam = await prisma.exam.create({
       data: {
@@ -85,6 +100,7 @@ export const createExam = async (req, res, next) => {
         examMode: ex.examMode || 'Standard',
         pdfUrl: ex.pdfUrl || null,
         scheduledAt,
+        excludedStudentIds,
         questions: {
           create: ex.examMode === 'PDF' 
             ? Array.from({ length: Number(ex.noOfQuestions || 0) }).map((_, idx) => ({
@@ -130,6 +146,9 @@ export const updateExam = async (req, res, next) => {
       return res.status(400).json({ error: err.message });
     }
 
+    const parsedExcluded = normalizeExcludedStudentIds(ex.excludedStudentIds);
+    const excludedStudentIds = parsedExcluded !== undefined ? parsedExcluded : existing.excludedStudentIds;
+
     if (ex.examMode === 'PDF' && ex.pdfAnswers) {
       await prisma.question.deleteMany({ where: { examId: id } });
       await prisma.question.createMany({
@@ -160,7 +179,8 @@ export const updateExam = async (req, res, next) => {
         allowStudents: ex.allowStudents !== undefined ? Boolean(ex.allowStudents) : existing.allowStudents,
         examMode: ex.examMode !== undefined ? ex.examMode : existing.examMode,
         pdfUrl: ex.pdfUrl !== undefined ? ex.pdfUrl : existing.pdfUrl,
-        scheduledAt
+        scheduledAt,
+        excludedStudentIds
       },
       include: {
         questions: true,
@@ -272,10 +292,16 @@ export const addExamResult = async (req, res, next) => {
 
     const exam = await prisma.exam.findUnique({
       where: { id },
-      select: { id: true, scheduledAt: true }
+      select: { id: true, scheduledAt: true, excludedStudentIds: true }
     });
     if (!exam) {
       return res.status(404).json({ error: 'Exam not found' });
+    }
+
+    if (req.user?.role === 'Student' && (exam.excludedStudentIds || []).includes(req.user.id)) {
+      return res.status(403).json({
+        error: 'You are not eligible to write this exam.'
+      });
     }
 
     if (req.user?.role === 'Student' && isExamLockedForStudent(exam)) {
