@@ -279,7 +279,7 @@ export const reviewLeaveRequest = async (req, res, next) => {
   }
 };
 
-// Cancel a pending leave request (student can cancel own pending; admin can delete any)
+// Delete a leave request (student can delete own requests; admin can delete any)
 export const deleteLeaveRequest = async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -292,13 +292,8 @@ export const deleteLeaveRequest = async (req, res, next) => {
       return res.status(404).json({ error: 'Leave request not found.' });
     }
 
-    if (req.user?.role === 'Student') {
-      if (existing.studentId !== req.user.id) {
-        return res.status(403).json({ error: 'You can only cancel your own leave requests.' });
-      }
-      if (existing.status !== 'Pending') {
-        return res.status(400).json({ error: 'Only pending leave requests can be cancelled.' });
-      }
+    if (req.user?.role === 'Student' && existing.studentId !== req.user.id) {
+      return res.status(403).json({ error: 'You can only delete your own leave requests.' });
     }
 
     await prisma.leaveRequest.delete({ where: { id } });
